@@ -1,0 +1,29 @@
+# Python-generated files
+__pycache__/
+*.py[cod]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv/
+
+# Datasets (Crucial: Do not push images/masks)
+data/
+
+# PyTorch Model Weights (Fixed wildcard)
+*.pt
+*.pth
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# VS Code settings
+.vscode/
+
+# OS generated files (Ubuntu/Linux)
+*~
+.Trash-*
+.fuse_hidden*
+.directory
