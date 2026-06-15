@@ -12,7 +12,7 @@ from model import DeepLab
 LEARNING_RATE = 1e-4
 BATCH_SIZE = 8       
 NUM_EPOCHS = 100
-START_EPOCH = 30
+START_EPOCH = 0
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 TRAIN_IMG_DIR = "data/train/images"
@@ -106,7 +106,7 @@ def main():
     print(f"Starting pipeline on {DEVICE}...")
 
     SAVE_DIR = "/content/drive/MyDrive/IS_Project_Models" 
-    LOAD_MODEL = True
+    LOAD_MODEL = False
     
     os.makedirs(SAVE_DIR, exist_ok=True)
     LATEST_CHECKPOINT = os.path.join(SAVE_DIR, "deeplab_latest.pth")
@@ -154,6 +154,10 @@ def main():
             print(f"=> Saved new BEST model checkpoint to Drive with Dice: {best_dice:.4f}")
             
         torch.save(model.state_dict(), LATEST_CHECKPOINT)
+
+        # NEW: The Auto-Logger!
+        with open("deeplab_training_log.txt", "a") as f:
+            f.write(f"{epoch+1},{val_loss:.4f},{val_dice:.4f}\n")
 
 if __name__ == "__main__":
     main()
