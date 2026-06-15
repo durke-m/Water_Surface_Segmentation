@@ -19,6 +19,24 @@ TRAIN_MASK_DIR = "data/train/masks"
 VAL_IMG_DIR = "data/val/images"
 VAL_MASK_DIR = "data/val/masks"
 
+class BCEDiceLoss(nn.Module):
+    def __init__(self):
+        super(BCEDiceLoss, self).__init__()
+        self.bce = nn.BCEWithLogitsLoss()
+
+    def forward(self, predictions, targets):
+        # 1. Calculate standard pixel-wise BCE
+        bce_loss = self.bce(predictions, targets)
+        
+        # 2. Calculate Dice Loss
+        preds = torch.sigmoid(predictions)
+        intersection = (preds * targets).sum()
+        dice_score = (2. * intersection + 1e-8) / ((preds + targets).sum() + 1e-8)
+        dice_loss = 1.0 - dice_score
+        
+        # 3. Combine them
+        return bce_loss + dice_loss
+
 def train_fn(loader, model, optimizer, loss_fn):
     model.train() 
     loop = tqdm(loader, desc="Training")
@@ -90,11 +108,11 @@ def main():
     LOAD_MODEL = False 
     
     os.makedirs(SAVE_DIR, exist_ok=True)
-    LATEST_CHECKPOINT = os.path.join(SAVE_DIR, "unet_baseline_latest.pth")
-    BEST_CHECKPOINT = os.path.join(SAVE_DIR, "unet_baseline_best.pth")
+    LATEST_CHECKPOINT = os.path.join(SAVE_DIR, "attention_unet_latest.pth")
+    BEST_CHECKPOINT = os.path.join(SAVE_DIR, "attention_unet_best.pth")
 
     model = UNet(in_channels=3, out_channels=1).to(DEVICE)
-    loss_fn = nn.BCEWithLogitsLoss() 
+    loss_fn = nn.BCEDiceLoss()() 
     optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE)
 
     # =====================================================================
@@ -127,7 +145,7 @@ def main():
         scheduler.step(val_loss)
         
         # Save our visual proof!
-        save_predictions_as_imgs(val_loader, model, epoch+1)
+        save_predictions_as_imgs(val_loader, model, epoch+1, folder="saved_images_attention")
             
         if val_dice > best_dice:
             best_dice = val_dice

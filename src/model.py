@@ -3,23 +3,54 @@ import torch.nn as nn
 import torchvision.transforms.functional as TF
 
 class DoubleConv(nn.Module):
-    """
-    Every step in the U-Net uses two standard convolutions, 
-    each followed by a BatchNorm and a ReLU activation.
-    """
     def __init__(self, in_channels, out_channels):
         super(DoubleConv, self).__init__()
         self.conv = nn.Sequential(
-            nn.Conv2d(in_channels, out_channels, kernel_size=3, padding=1, bias=False),
+            nn.Conv2d(in_channels, out_channels, kernel_size=3, stride=1, padding=1, bias=False),
             nn.BatchNorm2d(out_channels),
             nn.ReLU(inplace=True),
-            nn.Conv2d(out_channels, out_channels, kernel_size=3, padding=1, bias=False),
+            nn.Conv2d(out_channels, out_channels, kernel_size=3, stride=1, padding=1, bias=False),
             nn.BatchNorm2d(out_channels),
-            nn.ReLU(inplace=True),
+            nn.ReLU(inplace=True)
         )
 
     def forward(self, x):
         return self.conv(x)
+
+# ==========================================
+# NEW: The Attention Gate Block
+# ==========================================
+class AttentionBlock(nn.Module):
+    def __init__(self, F_g, F_l, F_int):
+        super(AttentionBlock, self).__init__()
+        # Transforms the gating signal
+        self.W_g = nn.Sequential(
+            nn.Conv2d(F_g, F_int, kernel_size=1, stride=1, padding=0, bias=True),
+            nn.BatchNorm2d(F_int)
+        )
+        # Transforms the skip connection
+        self.W_x = nn.Sequential(
+            nn.Conv2d(F_l, F_int, kernel_size=1, stride=1, padding=0, bias=True),
+            nn.BatchNorm2d(F_int)
+        )
+        # Creates the attention coefficients (0 to 1)
+        self.psi = nn.Sequential(
+            nn.Conv2d(F_int, 1, kernel_size=1, stride=1, padding=0, bias=True),
+            nn.BatchNorm2d(1),
+            nn.Sigmoid()
+        )
+        self.relu = nn.ReLU(inplace=True)
+
+    def forward(self, g, x):
+        g1 = self.W_g(g)
+        x1 = self.W_x(x)
+        # Combine and pass through ReLU
+        psi = self.relu(g1 + x1)
+        # Pass through Sigmoid to get probabilities
+        psi = self.psi(psi)
+        # Multiply the skip connection by the attention weights
+        return x * psi
+# ==========================================
 
 class UNet(nn.Module):
     def __init__(self, in_channels=3, out_channels=1, features=[64, 128, 256, 512]):
@@ -27,61 +58,56 @@ class UNet(nn.Module):
         self.ups = nn.ModuleList()
         self.downs = nn.ModuleList()
         self.pool = nn.MaxPool2d(kernel_size=2, stride=2)
-
-        # 1. The Encoder (Downsampling)
+        
+        # Encoder (Downsampling)
         for feature in features:
             self.downs.append(DoubleConv(in_channels, feature))
             in_channels = feature
-
-        # 2. The Bottleneck
+            
+        # Bottleneck
         self.bottleneck = DoubleConv(features[-1], features[-1]*2)
-
-        # 3. The Decoder (Upsampling)
+        
+        # Decoder (Upsampling) + Attention Gates
+        self.attention_gates = nn.ModuleList()
         for feature in reversed(features):
             self.ups.append(
-                nn.ConvTranspose2d(
-                    feature*2, feature, kernel_size=2, stride=2,
-                )
+                nn.ConvTranspose2d(feature*2, feature, kernel_size=2, stride=2)
             )
+            # The Attention Gate goes here!
+            self.attention_gates.append(AttentionBlock(F_g=feature, F_l=feature, F_int=feature // 2))
             self.ups.append(DoubleConv(feature*2, feature))
-
-        # 4. Final Output Convolution
+            
         self.final_conv = nn.Conv2d(features[0], out_channels, kernel_size=1)
 
     def forward(self, x):
         skip_connections = []
-
-        # Run the encoder and save the skip connections
+        
+        # Run Encoder
         for down in self.downs:
             x = down(x)
             skip_connections.append(x)
             x = self.pool(x)
-
+            
         x = self.bottleneck(x)
-        
-        # Reverse the skip connections list to match the decoder order
         skip_connections = skip_connections[::-1]
-
-        # Run the decoder
-        for idx in range(0, len(self.ups), 2):
-            x = self.ups[idx](x)
-            skip_connection = skip_connections[idx//2]
-
-            # Failsafe: If the image dimensions don't halve perfectly, resize to match
+        
+        # Run Decoder with Attention
+        for i in range(0, len(self.ups), 2):
+            # 1. Upsample the current feature map
+            x = self.ups[i](x)
+            # 2. Grab the corresponding skip connection
+            skip_connection = skip_connections[i//2]
+            
+            # Match sizes if they differ due to pooling
             if x.shape != skip_connection.shape:
                 x = TF.resize(x, size=skip_connection.shape[2:])
-
-            # Concatenate the skip connection with the upsampled image
-            concat_skip = torch.cat((skip_connection, x), dim=1)
-            x = self.ups[idx+1](concat_skip)
-
+            
+            # 3. Pass through the Attention Gate
+            # x is the gating signal (g), skip_connection is the local feature (x)
+            x_attended = self.attention_gates[i//2](g=x, x=skip_connection)
+            
+            # 4. Concatenate and pass through DoubleConv
+            concat_skip = torch.cat((skip_connection, x_attended), dim=1)
+            x = self.ups[i+1](concat_skip)
+            
         return self.final_conv(x)
-
-# Quick local test to ensure the math doesn't crash
-if __name__ == "__main__":
-    x = torch.randn((1, 3, 256, 256)) # A fake image batch
-    model = UNet(in_channels=3, out_channels=1)
-    preds = model(x)
-    print(f"Input shape:  {x.shape}")
-    print(f"Output shape: {preds.shape}")
-    print("Success! The U-Net is mathematically sound.")
