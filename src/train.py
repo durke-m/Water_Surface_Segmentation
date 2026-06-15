@@ -7,7 +7,7 @@ import os
 import torchvision # NEW: For saving image grids
 
 from dataset import WaterDataset, get_transforms
-from model import UNet
+from model import DeepLab
 
 LEARNING_RATE = 1e-4
 BATCH_SIZE = 8       
@@ -108,10 +108,10 @@ def main():
     LOAD_MODEL = False 
     
     os.makedirs(SAVE_DIR, exist_ok=True)
-    LATEST_CHECKPOINT = os.path.join(SAVE_DIR, "attention_unet_latest.pth")
-    BEST_CHECKPOINT = os.path.join(SAVE_DIR, "attention_unet_best.pth")
+    LATEST_CHECKPOINT = os.path.join(SAVE_DIR, "deeplab_latest.pth")
+    BEST_CHECKPOINT = os.path.join(SAVE_DIR, "deeplab_best.pth")
 
-    model = UNet(in_channels=3, out_channels=1).to(DEVICE)
+    model = DeepLab(in_channels=3, out_channels=1).to(DEVICE)
     loss_fn = BCEDiceLoss()
     optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE)
 
@@ -145,7 +145,7 @@ def main():
         scheduler.step(val_loss)
         
         # Save our visual proof!
-        save_predictions_as_imgs(val_loader, model, epoch+1, folder="saved_images_attention")
+        save_predictions_as_imgs(val_loader, model, epoch+1, folder="saved_images_deeplab")
             
         if val_dice > best_dice:
             best_dice = val_dice
