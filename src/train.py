@@ -72,16 +72,16 @@ def save_predictions_as_imgs(loader, model, epoch, folder="saved_images"):
     
     for idx, (data, targets) in enumerate(loader):
         data = data.to(DEVICE)
+        # FIX: Cast targets to float so save_image doesn't crash doing decimal math
+        targets = targets.float().to(DEVICE) 
+        
         with torch.no_grad():
             preds = torch.sigmoid(model(data))
             preds = (preds > 0.5).float()
         
-        # Save a grid of the first 4 true masks and predicted masks
-        # PyTorch saves these binary masks as stark black and white images
         torchvision.utils.save_image(targets[:4], f"{folder}/epoch_{epoch}_true_masks.png")
         torchvision.utils.save_image(preds[:4], f"{folder}/epoch_{epoch}_predicted_masks.png")
-        break # We only need one batch per epoch to see how it's doing
-# -----------------------------------
+        break
 
 def main():
     print(f"Starting pipeline on {DEVICE}...")
