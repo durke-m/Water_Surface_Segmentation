@@ -11,7 +11,7 @@ from model import UNet
 
 LEARNING_RATE = 1e-4
 BATCH_SIZE = 8       
-NUM_EPOCHS = 10      
+NUM_EPOCHS = 30      
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 TRAIN_IMG_DIR = "data/train/images"
@@ -97,6 +97,11 @@ def main():
     loss_fn = nn.BCEWithLogitsLoss() 
     optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE)
 
+    # =====================================================================
+    # NEW CODE PART 1: We define the scheduler right after the optimizer
+    # =====================================================================
+    scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode='min', factor=0.5, patience=3)
+
     if LOAD_MODEL and os.path.exists(LATEST_CHECKPOINT):
         print("=> Loading saved checkpoint...")
         model.load_state_dict(torch.load(LATEST_CHECKPOINT, map_location=DEVICE))
@@ -116,9 +121,14 @@ def main():
         train_loss = train_fn(train_loader, model, optimizer, loss_fn)
         val_loss, val_dice = check_validation(val_loader, model, loss_fn)
         
-        # --- NEW: Call the visualizer ---
-        save_predictions_as_imgs(val_loader, model, epoch+1)
+        # =====================================================================
+        # NEW CODE PART 2: We tell the scheduler to step using the val_loss
+        # =====================================================================
+        scheduler.step(val_loss)
         
+        # Save our visual proof!
+        save_predictions_as_imgs(val_loader, model, epoch+1)
+            
         if val_dice > best_dice:
             best_dice = val_dice
             torch.save(model.state_dict(), BEST_CHECKPOINT)

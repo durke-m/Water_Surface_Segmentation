@@ -27,3 +27,6 @@ data/
 .Trash-*
 .fuse_hidden*
 .directory
+
+# Models for documentation
+verzije_za_dokumentaciju/
