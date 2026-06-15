@@ -112,7 +112,7 @@ def main():
     BEST_CHECKPOINT = os.path.join(SAVE_DIR, "attention_unet_best.pth")
 
     model = UNet(in_channels=3, out_channels=1).to(DEVICE)
-    loss_fn = nn.BCEDiceLoss()() 
+    loss_fn = BCEDiceLoss()() 
     optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE)
 
     # =====================================================================
