@@ -11,7 +11,8 @@ from model import DeepLab
 
 LEARNING_RATE = 1e-4
 BATCH_SIZE = 8       
-NUM_EPOCHS = 30      
+NUM_EPOCHS = 100
+START_EPOCH = 30
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 TRAIN_IMG_DIR = "data/train/images"
@@ -105,7 +106,7 @@ def main():
     print(f"Starting pipeline on {DEVICE}...")
 
     SAVE_DIR = "/content/drive/MyDrive/IS_Project_Models" 
-    LOAD_MODEL = False 
+    LOAD_MODEL = True
     
     os.makedirs(SAVE_DIR, exist_ok=True)
     LATEST_CHECKPOINT = os.path.join(SAVE_DIR, "deeplab_latest.pth")
@@ -133,7 +134,7 @@ def main():
 
     best_dice = 0.0
 
-    for epoch in range(NUM_EPOCHS):
+    for epoch in range(START_EPOCH, NUM_EPOCHS):
         print(f"\n--- Epoch [{epoch+1}/{NUM_EPOCHS}] ---")
         
         train_loss = train_fn(train_loader, model, optimizer, loss_fn)
