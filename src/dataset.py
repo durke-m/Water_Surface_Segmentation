@@ -40,7 +40,6 @@ class WaterDataset(Dataset):
         image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         
         mask = cv2.imread(mask_path, cv2.IMREAD_GRAYSCALE)
-        mask = mask / 255.0 # Normalize mask to 0.0 and 1.0
 
         # Apply the exact deterministic rotations using OpenCV
         if rot_state == 1:   # 90 degrees clockwise

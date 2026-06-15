@@ -4,17 +4,16 @@ import torch.optim as optim
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 import os
+import torchvision # NEW: For saving image grids
 
 from dataset import WaterDataset, get_transforms
 from model import UNet
 
-# --- HYPERPARAMETERS ---
 LEARNING_RATE = 1e-4
 BATCH_SIZE = 8       
-NUM_EPOCHS = 10      # Kept at 10 for our sanity check
+NUM_EPOCHS = 10      
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
-# --- DIRECTORIES ---
 TRAIN_IMG_DIR = "data/train/images"
 TRAIN_MASK_DIR = "data/train/masks"
 VAL_IMG_DIR = "data/val/images"
@@ -42,7 +41,6 @@ def train_fn(loader, model, optimizer, loss_fn):
     return mean_loss / len(loader)
 
 def check_validation(loader, model, loss_fn):
-    """Evaluates the model on unseen data and calculates the Dice Coefficient."""
     model.eval() 
     val_loss = 0
     dice_score = 0
@@ -67,10 +65,27 @@ def check_validation(loader, model, loss_fn):
     print(f"Validation Loss: {mean_loss:.4f} | Validation Dice Score: {mean_dice:.4f}")
     return mean_loss, mean_dice
 
+# --- NEW: Visualization Function ---
+def save_predictions_as_imgs(loader, model, epoch, folder="saved_images"):
+    os.makedirs(folder, exist_ok=True)
+    model.eval()
+    
+    for idx, (data, targets) in enumerate(loader):
+        data = data.to(DEVICE)
+        with torch.no_grad():
+            preds = torch.sigmoid(model(data))
+            preds = (preds > 0.5).float()
+        
+        # Save a grid of the first 4 true masks and predicted masks
+        # PyTorch saves these binary masks as stark black and white images
+        torchvision.utils.save_image(targets[:4], f"{folder}/epoch_{epoch}_true_masks.png")
+        torchvision.utils.save_image(preds[:4], f"{folder}/epoch_{epoch}_predicted_masks.png")
+        break # We only need one batch per epoch to see how it's doing
+# -----------------------------------
+
 def main():
     print(f"Starting pipeline on {DEVICE}...")
 
-    # Google Drive Save Path
     SAVE_DIR = "/content/drive/MyDrive/IS_Project_Models" 
     LOAD_MODEL = False 
     
@@ -87,7 +102,6 @@ def main():
         model.load_state_dict(torch.load(LATEST_CHECKPOINT, map_location=DEVICE))
         print("=> Checkpoint loaded successfully! Resuming training.")
 
-    # Data Loaders
     train_dataset = WaterDataset(image_dir=TRAIN_IMG_DIR, mask_dir=TRAIN_MASK_DIR, transform=get_transforms(), is_train=True)
     train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True, num_workers=2, pin_memory=True)
 
@@ -101,6 +115,9 @@ def main():
         
         train_loss = train_fn(train_loader, model, optimizer, loss_fn)
         val_loss, val_dice = check_validation(val_loader, model, loss_fn)
+        
+        # --- NEW: Call the visualizer ---
+        save_predictions_as_imgs(val_loader, model, epoch+1)
         
         if val_dice > best_dice:
             best_dice = val_dice
