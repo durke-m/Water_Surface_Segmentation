@@ -18,6 +18,8 @@ DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 # Define folder paths
 TRAIN_IMG_DIR = "data/train/images"
 TRAIN_MASK_DIR = "data/train/masks"
+VAL_IMG_DIR = "data/val/images"
+VAL_MASK_DIR = "data/val/masks"
 
 def train_fn(loader, model, optimizer, loss_fn):
     """
