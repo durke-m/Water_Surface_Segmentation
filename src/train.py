@@ -12,7 +12,7 @@ from model import DeepLab
 LEARNING_RATE = 1e-4
 BATCH_SIZE = 8       
 NUM_EPOCHS = 100
-START_EPOCH = 0
+START_EPOCH = 20
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 TRAIN_IMG_DIR = "data/train/images"
@@ -106,7 +106,7 @@ def main():
     print(f"Starting pipeline on {DEVICE}...")
 
     SAVE_DIR = "/content/drive/MyDrive/IS_Project_Models" 
-    LOAD_MODEL = False
+    LOAD_MODEL = True
     
     os.makedirs(SAVE_DIR, exist_ok=True)
     LATEST_CHECKPOINT = os.path.join(SAVE_DIR, "deeplab_latest.pth")
@@ -146,7 +146,8 @@ def main():
         scheduler.step(val_loss)
         
         # Save our visual proof!
-        save_predictions_as_imgs(val_loader, model, epoch+1, folder="saved_images_deeplab")
+        # In your epoch loop:
+        save_predictions_as_imgs(val_loader, model, epoch+1, folder="saved_images_deeplab_part2")
             
         if val_dice > best_dice:
             best_dice = val_dice
