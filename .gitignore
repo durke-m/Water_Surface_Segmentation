@@ -30,3 +30,6 @@ data/
 
 # Models for documentation
 verzije_za_dokumentaciju/
+
+# Test images
+evaluation_outputs/

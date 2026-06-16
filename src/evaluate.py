@@ -1,10 +1,13 @@
+import sys
+import os
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
 import torch
 import numpy as np
 from torch.utils.data import DataLoader
 from tqdm import tqdm
-import os
 from skimage.morphology import skeletonize
-from PIL import Image # <-- NEW: We need this to save the arrays as PNGs
+from PIL import Image 
 
 from dataset import WaterDataset, get_transforms
 from model import DeepLab
@@ -13,7 +16,7 @@ from model import DeepLab
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 TEST_IMG_DIR = "data/test/images"
 TEST_MASK_DIR = "data/test/masks"
-EVAL_SAVE_DIR = "evaluation_outputs" # <-- NEW: Where the pictures will go
+EVAL_SAVE_DIR = "evaluation_outputs" 
 BATCH_SIZE = 1 
 SIZE_THRESHOLD = 5000 
 
@@ -38,7 +41,7 @@ def calculate_cldice(pred, target):
     return cl_dice
 
 def main():
-    # 1. YOUR ABSOLUTE PATHS GO HERE
+    # 1. YOUR ABSOLUTE PATHS
     models_to_test = {
         "DeepLabV3_Best": "/home/bogdan/Desktop/is_projekat/verzije_za_dokumentaciju/deeplabv3/deeplab_best.pth",
         "DeepLabV3_Latest": "/home/bogdan/Desktop/is_projekat/verzije_za_dokumentaciju/deeplabv3/deeplab_latest.pth"
@@ -48,8 +51,13 @@ def main():
     test_dataset = WaterDataset(image_dir=TEST_IMG_DIR, mask_dir=TEST_MASK_DIR, transform=get_transforms(), is_train=False)
     test_loader = DataLoader(test_dataset, batch_size=BATCH_SIZE, shuffle=False)
 
+    # --- NEW: Extract sorted original filenames ---
+    # We filter for common image extensions just in case there are hidden files like .DS_Store
+    valid_exts = ('.png', '.jpg', '.jpeg', '.tif', '.tiff')
+    original_filenames = sorted([f for f in os.listdir(TEST_IMG_DIR) if f.lower().endswith(valid_exts)])
+    
     print(f"Loading model architecture...")
-    model = DeepLab(weights=None).to(DEVICE)
+    model = DeepLab(in_channels=3, out_channels=1).to(DEVICE)
     
     for model_name, weights_path in models_to_test.items():
         print("\n" + "="*40)
@@ -63,7 +71,6 @@ def main():
         model.load_state_dict(torch.load(weights_path, map_location=DEVICE))
         model.eval()
 
-        # --- NEW: Create a dedicated folder for this specific model's images ---
         model_output_folder = os.path.join(EVAL_SAVE_DIR, model_name)
         os.makedirs(model_output_folder, exist_ok=True)
 
@@ -73,7 +80,6 @@ def main():
         canal_ious = []
 
         with torch.no_grad():
-            # NEW: We added `enumerate` so we can number the saved images
             for idx, (data, targets) in enumerate(tqdm(test_loader, desc=f"Testing {model_name}")):
                 data = data.to(DEVICE)
                 targets = targets.cpu().numpy().squeeze() 
@@ -81,15 +87,20 @@ def main():
                 preds = torch.sigmoid(model(data))
                 preds = (preds > 0.5).cpu().numpy().squeeze()
                 
-                # --- NEW: Save the Image ---
-                # Convert the 0s and 1s into a black and white image (0 and 255)
+                # --- NEW: Filename generation ---
+                # Get the original name (e.g., "lake_05.png")
+                orig_name = original_filenames[idx]
+                # Split it into "lake_05" and ".png"
+                name_base, ext = os.path.splitext(orig_name)
+                # Combine it into "lake_05_prediction.png"
+                new_filename = f"{name_base}_prediction{ext}"
+                # --------------------------------
+                
                 pred_image_array = (preds * 255).astype(np.uint8)
                 pred_img = Image.fromarray(pred_image_array)
                 
-                # Save it as "image_0.png", "image_1.png", etc.
-                save_path = os.path.join(model_output_folder, f"test_pred_{idx}.png")
+                save_path = os.path.join(model_output_folder, new_filename)
                 pred_img.save(save_path)
-                # ---------------------------
 
                 # 1. Overall Dice
                 intersection = (preds * targets).sum()
