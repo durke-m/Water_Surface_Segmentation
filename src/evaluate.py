@@ -4,19 +4,20 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 import os
 from skimage.morphology import skeletonize
+from PIL import Image # <-- NEW: We need this to save the arrays as PNGs
 
 from dataset import WaterDataset, get_transforms
-from model import UNet 
+from model import DeepLab
 
 # --- SETTINGS ---
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 TEST_IMG_DIR = "data/test/images"
 TEST_MASK_DIR = "data/test/masks"
-BATCH_SIZE = 1 # MUST be 1 for accurate per-image topological metrics
-SIZE_THRESHOLD = 5000 # Pixels: Below this is a "Canal", above is a "Lake"
+EVAL_SAVE_DIR = "evaluation_outputs" # <-- NEW: Where the pictures will go
+BATCH_SIZE = 1 
+SIZE_THRESHOLD = 5000 
 
 def calculate_iou(pred, target):
-    """Calculates standard Intersection over Union."""
     intersection = np.logical_and(target, pred).sum()
     union = np.logical_or(target, pred).sum()
     if union == 0:
@@ -24,15 +25,12 @@ def calculate_iou(pred, target):
     return intersection / union
 
 def calculate_cldice(pred, target):
-    """Calculates Centerline Dice for topological accuracy."""
     if pred.sum() == 0 and target.sum() == 0:
         return 1.0
     
-    # Extract the skeleton of the shapes
     pred_skel = skeletonize(pred > 0.5)
     target_skel = skeletonize(target > 0.5)
     
-    # Calculate precision and sensitivity of the skeletons
     t_prec = np.logical_and(pred_skel, target).sum() / (pred_skel.sum() + 1e-8)
     t_sens = np.logical_and(target_skel, pred).sum() / (target_skel.sum() + 1e-8)
     
@@ -40,72 +38,91 @@ def calculate_cldice(pred, target):
     return cl_dice
 
 def main():
-    # --- MODEL SELECTION ---
-    # Change this path to point to whichever model you are currently testing
-    WEIGHTS_PATH = "saved_models/attention_unet_best.pth" 
+    # 1. YOUR ABSOLUTE PATHS GO HERE
+    models_to_test = {
+        "DeepLabV3_Best": "/home/bogdan/Desktop/is_projekat/verzije_za_dokumentaciju/deeplabv3/deeplab_best.pth",
+        "DeepLabV3_Latest": "/home/bogdan/Desktop/is_projekat/verzije_za_dokumentaciju/deeplabv3/deeplab_latest.pth"
+    }
     
     print(f"Loading test dataset from {TEST_IMG_DIR}...")
     test_dataset = WaterDataset(image_dir=TEST_IMG_DIR, mask_dir=TEST_MASK_DIR, transform=get_transforms(), is_train=False)
     test_loader = DataLoader(test_dataset, batch_size=BATCH_SIZE, shuffle=False)
 
     print(f"Loading model architecture...")
-    model = UNet(in_channels=3, out_channels=1).to(DEVICE)
+    model = DeepLab(weights=None).to(DEVICE)
     
-    if not os.path.exists(WEIGHTS_PATH):
-        print(f"ERROR: Could not find weights at {WEIGHTS_PATH}")
-        return
-        
-    model.load_state_dict(torch.load(WEIGHTS_PATH, map_location=DEVICE))
-    model.eval()
+    for model_name, weights_path in models_to_test.items():
+        print("\n" + "="*40)
+        print(f"  EVALUATING: {model_name}")
+        print("="*40)
 
-    total_dice = 0
-    total_cldice = 0
-    lake_ious = []
-    canal_ious = []
+        if not os.path.exists(weights_path):
+            print(f"ERROR: Could not find weights at {weights_path}. Skipping...")
+            continue
+            
+        model.load_state_dict(torch.load(weights_path, map_location=DEVICE))
+        model.eval()
 
-    print(f"Evaluating on {DEVICE}...")
-    with torch.no_grad():
-        for data, targets in tqdm(test_loader, desc="Testing"):
-            data = data.to(DEVICE)
-            targets = targets.cpu().numpy().squeeze() 
-            
-            preds = torch.sigmoid(model(data))
-            preds = (preds > 0.5).cpu().numpy().squeeze()
-            
-            # 1. Overall Dice
-            intersection = (preds * targets).sum()
-            dice = (2. * intersection) / ((preds + targets).sum() + 1e-8)
-            total_dice += dice
-            
-            # 2. Size-Stratified IoU
-            area = targets.sum()
-            iou = calculate_iou(preds, targets)
-            
-            if area > SIZE_THRESHOLD:
-                lake_ious.append(iou)
-            elif area > 0: # Only count canals if there is actually water in the image
-                canal_ious.append(iou)
+        # --- NEW: Create a dedicated folder for this specific model's images ---
+        model_output_folder = os.path.join(EVAL_SAVE_DIR, model_name)
+        os.makedirs(model_output_folder, exist_ok=True)
+
+        total_dice = 0
+        total_cldice = 0
+        lake_ious = []
+        canal_ious = []
+
+        with torch.no_grad():
+            # NEW: We added `enumerate` so we can number the saved images
+            for idx, (data, targets) in enumerate(tqdm(test_loader, desc=f"Testing {model_name}")):
+                data = data.to(DEVICE)
+                targets = targets.cpu().numpy().squeeze() 
                 
-            # 3. Centerline Dice (clDice)
-            cldice = calculate_cldice(preds, targets)
-            total_cldice += cldice
+                preds = torch.sigmoid(model(data))
+                preds = (preds > 0.5).cpu().numpy().squeeze()
+                
+                # --- NEW: Save the Image ---
+                # Convert the 0s and 1s into a black and white image (0 and 255)
+                pred_image_array = (preds * 255).astype(np.uint8)
+                pred_img = Image.fromarray(pred_image_array)
+                
+                # Save it as "image_0.png", "image_1.png", etc.
+                save_path = os.path.join(model_output_folder, f"test_pred_{idx}.png")
+                pred_img.save(save_path)
+                # ---------------------------
 
-    # Calculate Final Averages
-    num_images = len(test_loader)
-    avg_dice = total_dice / num_images
-    avg_cldice = total_cldice / num_images
-    avg_lake_iou = np.mean(lake_ious) if lake_ious else 0
-    avg_canal_iou = np.mean(canal_ious) if canal_ious else 0
+                # 1. Overall Dice
+                intersection = (preds * targets).sum()
+                dice = (2. * intersection) / ((preds + targets).sum() + 1e-8)
+                total_dice += dice
+                
+                # 2. Size-Stratified IoU
+                area = targets.sum()
+                iou = calculate_iou(preds, targets)
+                
+                if area > SIZE_THRESHOLD:
+                    lake_ious.append(iou)
+                elif area > 0: 
+                    canal_ious.append(iou)
+                    
+                # 3. Centerline Dice (clDice)
+                cldice = calculate_cldice(preds, targets)
+                total_cldice += cldice
 
-    print("\n" + "="*30)
-    print("      FINAL TEST RESULTS")
-    print("="*30)
-    print(f"Overall Dice:  {avg_dice:.4f}")
-    print(f"clDice (Topo): {avg_cldice:.4f}")
-    print("-" * 30)
-    print(f"Lake IoU:      {avg_lake_iou:.4f}  (N={len(lake_ious)})")
-    print(f"Canal IoU:     {avg_canal_iou:.4f}  (N={len(canal_ious)})")
-    print("="*30 + "\n")
+        # Calculate Final Averages
+        num_images = len(test_loader)
+        avg_dice = total_dice / num_images
+        avg_cldice = total_cldice / num_images
+        avg_lake_iou = np.mean(lake_ious) if lake_ious else 0
+        avg_canal_iou = np.mean(canal_ious) if canal_ious else 0
+
+        print(f"\n--- {model_name} RESULTS ---")
+        print(f"Overall Dice:  {avg_dice:.4f}")
+        print(f"clDice (Topo): {avg_cldice:.4f}")
+        print("-" * 30)
+        print(f"Lake IoU:      {avg_lake_iou:.4f}  (N={len(lake_ious)})")
+        print(f"Canal IoU:     {avg_canal_iou:.4f}  (N={len(canal_ious)})")
+        print("="*40 + "\n")
 
 if __name__ == "__main__":
     main()
